@@ -1,0 +1,6 @@
+resource_group_name  = "padel-league-bootstrap"
+storage_account_name = "REPLACE_WITH_THE_STATE_ACCOUNT"
+container_name       = "tfstate"
+key                  = "main.tfstate"
+use_azuread_auth     = true
+use_cli              = true

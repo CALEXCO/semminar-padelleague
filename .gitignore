@@ -11,6 +11,7 @@ id_ed25519*
 kubeconfig*
 *.kubeconfig
 credentials*.json
+ghcr.yaml
 .claude/settings.local.json
 
 # Terraform
@@ -23,6 +24,7 @@ credentials*.json
 *.tfplan
 tfplan*
 *.tfbackend
+backend.hcl
 crash.log
 crash.*.log
 
