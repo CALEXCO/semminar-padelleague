@@ -1,0 +1,35 @@
+# Only this namespace may send telemetry to the collector.
+applicationNamespace: padel-league
+# Empty uses the cluster's default storage class.
+storageClass: ""
+
+collector:
+  image: docker.io/otel/opentelemetry-collector:0.166.0
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {memory: 128Mi}
+
+loki:
+  image: docker.io/grafana/loki:3.7.11
+  storage: 2Gi
+  resources:
+    requests: {cpu: 20m, memory: 128Mi}
+    limits: {memory: 320Mi}
+
+prometheus:
+  image: docker.io/prom/prometheus:v3.16.0
+  storage: 2Gi
+  # Keep below the volume size.
+  retentionSize: 1GB
+  resources:
+    requests: {cpu: 20m, memory: 96Mi}
+    limits: {memory: 320Mi}
+
+grafana:
+  image: docker.io/grafana/grafana:13.3.2
+  # Required: name of an existing Secret with the password of the user "admin".
+  existingSecret: ""
+  secretKey: password
+  resources:
+    requests: {cpu: 20m, memory: 256Mi}
+    limits: {memory: 448Mi}

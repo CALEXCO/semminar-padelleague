@@ -1,0 +1,46 @@
+{{- /* Incoming traffic only: the application may reach the collector; Grafana is used through port-forward. */}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-default-deny
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: observability
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-collector
+spec:
+  podSelector:
+    matchLabels: {{- include "obs.selector" (dict "root" $ "component" "collector") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.applicationNamespace }}
+      ports:
+        - port: http
+{{- range $store := list "loki" "prometheus" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $.Release.Name }}-{{ $store }}
+spec:
+  podSelector:
+    matchLabels: {{- include "obs.selector" (dict "root" $ "component" $store) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range $from := list "collector" "grafana" }}
+        - podSelector:
+            matchLabels: {{- include "obs.selector" (dict "root" $ "component" $from) | nindent 14 }}
+        {{- end }}
+      ports:
+        - port: http
+{{- end }}

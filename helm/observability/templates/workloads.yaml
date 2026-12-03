@@ -1,0 +1,124 @@
+{{- /* One entry per component; Loki and Prometheus have a volume, the others keep no state. */}}
+{{- $password := required "grafana.existingSecret is required: create a Secret with the Grafana admin password and set its name" .Values.grafana.existingSecret }}
+{{- $config := include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+{{- $components := list
+  (dict "name" "collector" "uid" 10001 "port" 4318 "health" 13133 "path" "/" "args" (list "--config=/config/collector.yaml"))
+  (dict "name" "loki" "uid" 10001 "port" 3100 "health" 3100 "path" "/ready" "live" "/loki/api/v1/status/buildinfo" "storage" .Values.loki.storage "args" (list "-config.file=/config/loki.yaml"))
+  (dict "name" "prometheus" "uid" 65534 "port" 9090 "health" 9090 "path" "/-/ready" "live" "/-/healthy" "storage" .Values.prometheus.storage "args" (list "--config.file=/config/prometheus.yaml" "--storage.tsdb.path=/data" "--storage.tsdb.retention.time=3d" (printf "--storage.tsdb.retention.size=%s" .Values.prometheus.retentionSize) "--web.enable-otlp-receiver"))
+  (dict "name" "grafana" "uid" 472 "port" 3000 "health" 3000 "path" "/api/health")
+}}
+{{- range $item := $components }}
+{{- $c := dict "root" $ "component" $item.name }}
+{{- $v := index $.Values $item.name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "obs.name" $c }}
+  labels: {{- include "obs.labels" $c | nindent 4 }}
+spec:
+  selector: {{- include "obs.selector" $c | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $item.port }}
+---
+apiVersion: apps/v1
+kind: {{ if $item.storage }}StatefulSet{{ else }}Deployment{{ end }}
+metadata:
+  name: {{ include "obs.name" $c }}
+  labels: {{- include "obs.labels" $c | nindent 4 }}
+spec:
+  replicas: 1
+  {{- if $item.storage }}
+  serviceName: {{ include "obs.name" $c }}
+  {{- end }}
+  selector:
+    matchLabels: {{- include "obs.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "obs.labels" $c | nindent 8 }}
+      annotations:
+        checksum/config: {{ $config }}
+    spec:
+      {{- include "obs.podSecurity" $item.uid | nindent 6 }}
+      containers:
+        - name: {{ $item.name }}
+          image: {{ $v.image }}
+          {{- include "obs.containerSecurity" $ | nindent 10 }}
+          {{- with $item.args }}
+          args: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if eq $item.name "grafana" }}
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $password }}
+                  key: {{ $v.secretKey }}
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
+            - {name: GF_USERS_ALLOW_SIGN_UP, value: "false"}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
+            - {name: GF_NEWS_NEWS_FEED_ENABLED, value: "false"}
+            - {name: GF_PATHS_PROVISIONING, value: /etc/grafana/provisioning}
+            - {name: GF_PATHS_PLUGINS, value: /data/plugins}
+            - {name: GF_PATHS_DATA, value: /data}
+            - {name: GF_LOG_MODE, value: console}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $item.port }}
+          startupProbe:
+            httpGet: {path: {{ $item.path }}, port: {{ $item.health }}}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: {{ $item.path }}, port: {{ $item.health }}}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: {{ $item.live | default $item.path }}, port: {{ $item.health }}}
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+            {{- if eq $item.name "grafana" }}
+            - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml}
+            - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml}
+            - {name: config, mountPath: /etc/grafana/dashboards/backend.json, subPath: backend.json}
+            {{- else }}
+            - name: config
+              mountPath: /config
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: {{ $.Release.Name }}-config
+        {{- if not $item.storage }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+  {{- if $item.storage }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $.Values.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $item.storage }}
+  {{- end }}
+{{- end }}
