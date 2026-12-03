@@ -18,8 +18,8 @@
 ## Decisions
 
 - **Three workflows.** `ci.yml` is reusable (`workflow_call`), so `deploy.yml` runs the same checks before publishing.
-- **GHCR with `GITHUB_TOKEN`** (`packages: write` only in the publishing job). Packages become public once, by hand, so AKS needs no pull secret; `aks_app.sh` stops requiring `ghcr.yaml`. The existing packages were pushed by hand and must be linked to the repository.
-- **Charts as OCI artifacts** in `ghcr.io/<owner>/charts`, version `0.1.0-<short sha>`.
+- **GHCR with `GITHUB_TOKEN`** (`packages: write` only in the publishing job). Packages become public once, by hand, so AKS needs no pull secret; `aks_app.sh` stops requiring `ghcr.yaml`. Packages are named under the repository (`ghcr.io/<owner>/<repo>/backend`), so GitHub links them by itself; the two pushed by hand before are no longer used.
+- **Charts as OCI artifacts** in `ghcr.io/<owner>/<repo>/charts`, version `0.1.0-g<short sha>` (the letter keeps it valid when the SHA has only digits).
 - **The deployment job is commented, not switched by a variable**, as the owner asked. Its logic lives in `scripts/`, so it is linted and tested although the YAML block is inactive. Activating it means removing the comment marks and merging.
 - **Deployment reaches AKS with `az aks command invoke`**; the API stays private and no kubeconfig exists. Secrets are generated inside the cluster, never in GitHub. Contributor can run commands, so no extra role is needed.
 - **`infra.yml` is manual** (`workflow_dispatch` with plan, apply or destroy) on `main`, environment `production` with the owner as reviewer. It prints only the resource counts, never the plan. Backend settings come from environment secrets at init.
