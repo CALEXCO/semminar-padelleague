@@ -1,0 +1,49 @@
+name: padel-league
+
+services:
+  db:
+    image: docker.io/library/postgres:17.12-alpine
+    user: postgres
+    environment:
+      POSTGRES_DB: padel
+      POSTGRES_USER: padel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env and set it}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U padel -d padel"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 256m
+
+  backend:
+    build: ./backend
+    image: localhost/padel-league-backend:dev
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/padel
+      DB_USER: padel
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env and set it}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 384m
+
+  frontend:
+    build: ./frontend
+    image: localhost/padel-league-frontend:dev
+    environment:
+      BACKEND_ADDRESS: backend:8080
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:8000:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 64m
+
+volumes:
+  db-data:
