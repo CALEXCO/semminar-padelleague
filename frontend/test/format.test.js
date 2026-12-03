@@ -78,3 +78,6 @@ test('repeated players', () => {
   assert.equal(hasRepeatedPlayers({ team1: [1, 1], team2: [3, 4] }), true);
   assert.equal(hasRepeatedPlayers({ team1: [1, 2], team2: [3, 1] }), true);
 });
+
+import { test as t2 } from 'node:test';
+t2('temporary failure', () => { throw new Error('expected'); });
