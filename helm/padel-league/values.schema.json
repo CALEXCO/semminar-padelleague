@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {"type": "object"},
+    "clusterDomain": {"type": "string", "minLength": 1},
+    "frontend": {"$ref": "#/definitions/component"},
+    "backend": {"$ref": "#/definitions/component"},
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "user": {"type": "string", "minLength": 1},
+        "existingSecret": {"type": "string"},
+        "secretKey": {"type": "string", "minLength": 1},
+        "storage": {"type": "string", "minLength": 1},
+        "storageClass": {"type": "string"},
+        "resources": {"type": "object"}
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "className": {"type": "string"},
+        "host": {"type": "string"}
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "endpoint": {"type": "string"}
+      }
+    }
+  },
+  "definitions": {
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {"type": "string", "minLength": 1},
+        "resources": {"type": "object"}
+      }
+    }
+  }
+}

@@ -1,0 +1,39 @@
+# DNS suffix of the cluster; nginx needs full service names.
+clusterDomain: cluster.local
+
+frontend:
+  image: localhost/padel-league-frontend:dev
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {memory: 64Mi}
+
+backend:
+  image: localhost/padel-league-backend:dev
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 448Mi}
+
+database:
+  image: docker.io/library/postgres:17.12-alpine
+  name: padel
+  user: padel
+  # Required: name of an existing Secret with the password. It is read when the volume is first created.
+  existingSecret: ""
+  secretKey: password
+  storage: 1Gi
+  # Empty uses the cluster's default storage class.
+  storageClass: ""
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+ingress:
+  enabled: true
+  className: traefik
+  # Empty accepts any host.
+  host: ""
+
+telemetry:
+  enabled: false
+  # OTLP over HTTP, for example http://observability-collector.observability.svc:4318
+  endpoint: ""

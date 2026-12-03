@@ -1,0 +1,76 @@
+{{- $c := dict "root" $ "component" "frontend" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "padel.name" $c }}
+  labels: {{- include "padel.labels" $c | nindent 4 }}
+spec:
+  selector: {{- include "padel.selector" $c | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "padel.name" $c }}
+  labels: {{- include "padel.labels" $c | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "padel.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "padel.labels" $c | nindent 8 }}
+    spec:
+      {{- include "padel.podSecurity" 101 | nindent 6 }}
+      containers:
+        - name: frontend
+          image: {{ .Values.frontend.image }}
+          {{- include "padel.containerSecurity" $ | nindent 10 }}
+          env:
+            - name: BACKEND_ADDRESS
+              value: {{ include "padel.name" (dict "root" $ "component" "backend") }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:8080
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources: {{- toYaml .Values.frontend.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "padel.name" $c }}
+  labels: {{- include "padel.labels" $c | nindent 4 }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "padel.name" $c }}
+                port:
+                  name: http
+      {{- with .Values.ingress.host }}
+      host: {{ . }}
+      {{- end }}
+{{- end }}

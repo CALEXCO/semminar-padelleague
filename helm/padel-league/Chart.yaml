@@ -1,0 +1,6 @@
+apiVersion: v2
+name: padel-league
+description: Padel league frontend, backend and database for a single-node cluster
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

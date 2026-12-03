@@ -1,0 +1,85 @@
+{{- $c := dict "root" $ "component" "db" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "padel.name" $c }}
+  labels: {{- include "padel.labels" $c | nindent 4 }}
+spec:
+  clusterIP: None
+  selector: {{- include "padel.selector" $c | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "padel.name" $c }}
+  labels: {{- include "padel.labels" $c | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: {{ include "padel.name" $c }}
+  selector:
+    matchLabels: {{- include "padel.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "padel.labels" $c | nindent 8 }}
+    spec:
+      {{- include "padel.podSecurity" 70 | nindent 6 }}
+      containers:
+        - name: postgres
+          image: {{ .Values.database.image }}
+          {{- include "padel.containerSecurity" $ | nindent 10 }}
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.database.name | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.database.user | quote }}
+            - name: POSTGRES_PASSWORD
+              {{- include "padel.dbPassword" $ | nindent 14 }}
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          startupProbe:
+            exec:
+              command: &ready [sh, -c, 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+            periodSeconds: 3
+            timeoutSeconds: 5
+            failureThreshold: 40
+          readinessProbe:
+            exec:
+              command: *ready
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: *ready
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources: {{- toYaml .Values.database.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.database.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.database.storage }}
