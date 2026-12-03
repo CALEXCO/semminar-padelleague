@@ -4,51 +4,54 @@
 
 Read-only checks (December 2026):
 
-- The subscription is Azure for Students with the spending limit on. A policy limits regions to five; Spain Central is one.
-- In Spain Central, `Standard_B2ls_v2` and `Standard_B2als_v2` (2 vCPU, 4 GiB, x64) have only a **zone** restriction, so a deployment without a zone should work. `Standard_B2s` is blocked there. No size was found blocked in Denmark East, but it published no price.
-- The vCPU quota could not be read, because the Compute provider is not registered. It must be checked before applying.
+- The subscription is Azure for Students with the spending limit on. A policy limits regions to five; Spain Central is one. AKS is available there, up to Kubernetes 1.37.
+- vCPU quota in Spain Central: 6 in total and 4 for the `DSv4` family. Student quotas cannot be raised. Most newer families have a quota of 0.
+- Microsoft documents that system node pools need at least two nodes and do not support B-series. One page asks for 4 vCPU per node, another for 2 vCPU and 4 GB. Two nodes of 4 vCPU (8) do not fit the quota, so whether Azure accepts 2 vCPU nodes is unknown until it is tried.
+- `Standard_D2s_v4` (2 vCPU, 8 GiB, x64) is unrestricted in Spain Central. Two nodes use the whole family quota.
 - The signed-in user is Owner. A policy requires multi-factor sign-in for writes and deletes by people.
-- Both charts request 864 MiB of memory and use about 660 MB when idle.
 
-List prices in Spain Central, USD, before tax:
+Estimate with list prices in Spain Central, USD, before tax:
 
-| Item | Price | Always on (730 h) | 4 h a day (122 h) | Deallocated |
-|---|---|---|---|---|
-| `Standard_B2ls_v2` | 0.0456 / h | 33.29 | 5.56 | 0 |
-| Disk S4, 32 GiB standard HDD | 1.54 / month | 1.54 | 1.54 | 1.54 |
-| Static public IP | 0.005 / h | 3.65 | 3.65 | 3.65 |
-| **Total per month** | | **38.48** | **10.75** | **5.19** |
+| Item | Per hour | 4 h | Always on (730 h) |
+|---|---|---|---|
+| 2 x `Standard_D2s_v4` (0.107) | 0.214 | 0.86 | 156.22 |
+| 2 node disks of 32 GiB, premium SSD (5.81 a month each) | 0.016 | 0.06 | 11.61 |
+| Standard load balancer | 0.025 | 0.10 | 18.25 |
+| Public IP | 0.005 | 0.02 | 3.65 |
+| Private endpoint of the API, assumed price | 0.010 | 0.04 | 7.30 |
+| **Total** | **0.270** | **1.08** | **197.03** |
 
-State storage costs cents. Disk operations and egress over the free allowance are extra.
+Application volumes and egress are extra. The price list also has an AKS item called `FreeTierInfrastructureCost` (0.05 an hour); the documentation says the free tier does not charge for management, but the first invoice must confirm it. 100 USD last about 370 hours, or 92 sessions of 4 hours.
 
 ## Goals / Non-Goals
 
-**Goals:** a reproducible cheap cluster, closed by default, ready for the CI/CD change.
+**Goals:** a reproducible AKS cluster, closed by default, cheap because it exists only while it is used.
 
-**Non-Goals:** high availability, backups, HTTPS, AKS, workflows, deploying the application.
+**Non-Goals:** high availability guarantees, backups, HTTPS, workflows, deploying the application, keeping data between sessions.
 
 ## Decisions
 
-- **Two configurations.** Bootstrap holds what the pipeline cannot create for itself: provider registration, resource groups, state storage, identity and roles. Its own state stays local and ignored by git, which avoids a circular backend. If it is lost, resources can be imported or deleted by hand. The application resource group is here so that the identity gets Contributor on that group only, not on the subscription.
-- **azurerm 5.x, pinned, with the lock file committed.** Main disables automatic provider registration, because the identity may not register providers. Attribute names are checked against the pinned version while implementing.
-- **`Standard_B2ls_v2` in Spain Central, no zone.** Cheapest usable x64 size with 4 GiB there. Fallback by variable: `Standard_B2als_v2`, or Denmark East if its price is confirmed. A failed size or quota check stops the work; it does not silently choose a more expensive size.
-- **32 GiB standard HDD.** Cheapest. Slow disk is the first suspect if etcd-like latency appears; k3s uses SQLite here. Alternative: E4 standard SSD, +0.86 a month, by variable.
-- **Static Standard IP with a free Azure DNS label.** Standard SKU addresses must be static, and the address must survive deallocation.
-- **k3s `v1.37.2+k3s1` from cloud-init**, downloaded by version and checked against the release SHA-256, with secrets encryption on, Traefik and local storage kept, kubeconfig mode 600. kind tested Kubernetes 1.34, so the charts are tested again in the CI/CD change, where the Helm version is also chosen. Alternative: the v1.35 channel, if the charts or Helm need it.
-- **Firewall rules on the subnet:** allow 80 and 443 from the internet, keep the default deny. Administration uses `az vm run-command`.
-- **SSH key only, port closed.** Azure requires a key or a password. The public key is a variable; generating the key in Terraform would put the private key in the state.
-- **No identity on the VM**, so pods cannot get Azure tokens from the metadata service. No secret is passed to cloud-init.
-- **Automatic daily shutdown** at 22:00 local time with the free schedule resource. Starting is manual, so forgetting to stop costs at most a day.
-- **Budget of 15 USD a month on the resource group, notifying the Owner role** instead of an email address, so no address reaches the code or the state. A budget alerts with delay and does not stop spending; the subscription's spending limit does.
-- **State:** LRS storage, Entra sign-in only, shared keys and anonymous access off, TLS 1.2, versioning and 7-day soft delete. Backend settings go in an ignored file; the repo has an example.
-- **OIDC subject** `repo:<owner>/<repo>:environment:production`, with owner and repo as variables. GitHub may not offer required reviewers on a private repository in the free plan; the CI/CD change must confirm it or wait until the repo is public.
+- **Two configurations.** Bootstrap holds what the pipeline cannot create for itself. Its state stays local and ignored by git. Its resource group for the application lets the identity get Contributor on that group only. The bootstrap is already applied; it only replaces the `Microsoft.DevTestLab` registration with `Microsoft.ContainerService`.
+- **azurerm 5.x, pinned, with the lock file committed.** Main disables automatic provider registration.
+- **Two `Standard_D2s_v4` nodes in Spain Central, no zones, free tier.** Two nodes meet the documented minimum count. If Azure rejects the size, stop and ask: the fallback is one `Standard_D4s_v4`. Alternatives: B-series (documented as unsupported), AKS Automatic (0.16 an hour for the control plane alone).
+- **Automatic upgrades off.** The provider cannot set a maximum of unavailable nodes, so an upgrade needs a third node, which exceeds the family quota. The cluster is short-lived and is recreated at the pinned minor version instead of being upgraded.
+- **32 GiB managed OS disk**, the smallest practical.
+- **AKS-managed network, Azure CNI Overlay with Cilium.** Own networks would need role assignments that the pipeline may not make. Cilium enforces the charts' NetworkPolicies without extra cost.
+- **Private API and `az aks command invoke`** for kubectl and helm, for people and for the pipeline. No kubeconfig leaves Azure. Alternative: public API limited to addresses, but hosted runners change address. Private DNS is created by AKS.
+- **Load balancer as outbound type**, the AKS default. Traefik will use the same one for 80 and 443 in the CI/CD change; until then nothing is exposed.
+- **System-assigned identity** for the cluster, OIDC and workload identity off, no secrets in Terraform.
+- **Destroy after use** instead of stopping: a stopped cluster would probably keep charging for the load balancer, address and disks. Data is lost, and it is fake.
+- **Budget of 15 a month (billing currency) on the subscription, in bootstrap, notifying the Owner role**, so no address reaches the code. A budget on the resource group would miss the node resource group (`MC_...`). It does not stop spending.
+- **State:** LRS storage, Entra sign-in only, shared keys and anonymous access off, TLS 1.2, versioning and 7-day soft delete. Backend settings go in an ignored file.
+- **OIDC subject is one variable, matched exactly**, with the repository ids that GitHub reports for this repository.
 
 ## Risks / Trade-offs
 
-- [Running all the time empties 100 USD in about 2.5 months] → daily deallocation, budget, documented stop and destroy commands.
-- [4 h a day costs about 10.75 USD a month] → destroy the main configuration when idle for weeks; that loses the data, which is fake.
-- [Deallocated burstable VM may not start if the region has no capacity] → region and size variables; start it well before a presentation.
-- [Changing cloud-init replaces the VM and loses its data] → every plan is reviewed for replacements.
-- [HTTP is not encrypted and the app has no sign-in] → fake data only, stated in the README.
-- [k3s API or kubelet reachable inside the virtual network] → the network has a single VM and no peering.
-- [Contributor can run any command on the VM] → needed for delivery without open ports; limited to one environment of one repository.
+- [Azure may refuse 2 vCPU system nodes] → stop and ask; nothing else is created silently.
+- [Forgetting to destroy costs about 6.50 a day] → budget alert, README warning, manual destroy workflow in the CI/CD change.
+- [Two nodes are the whole family quota] → no surge upgrades and no third node of that size.
+- [Budget at subscription scope needs subscription rights] → it moves to bootstrap, run by the Owner.
+- [Local storage becomes Azure disks; each volume is a separate billed disk] → small volumes, deleted with the cluster.
+- [A volume attaches to one node] → single-replica StatefulSets already cope; a pod may wait while the disk moves.
+- [The charts were tested on kind 1.34 with one node] → tested again in the CI/CD change.
+- [HTTP is not encrypted and the app has no sign-in] → fake data only.

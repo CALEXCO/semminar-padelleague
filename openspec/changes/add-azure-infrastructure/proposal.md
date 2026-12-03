@@ -2,31 +2,32 @@
 
 ## Why
 
-The charts run only on a local kind cluster. The assignment requires a single-node Kubernetes cluster on Azure, as cheap as possible, created with Terraform.
+The charts run only on a local kind cluster. The application must run on Azure Kubernetes Service (AKS), as cheap as possible, created with Terraform.
 
 ## What Changes
 
-- Add `infra/bootstrap`, run once by a human: registers the Azure resource providers, and creates the application resource group, the remote state storage and the managed identity that GitHub Actions will use through OIDC.
-- Add `infra/main`: network, firewall rules, static public IP, one VM with k3s installed by cloud-init, a daily automatic deallocation and a budget alert.
-- Document planning, applying, starting, stopping, destroying and cost in the README, and update `CLAUDE.md`.
+- Add `infra/bootstrap`, run once by a human: registers the Azure resource providers, and creates the application resource group, the remote state storage the managed identity that GitHub Actions will use through OIDC, and a budget alert.
+- Add `infra/main`: an AKS cluster of two nodes (variable, at most three).
+- Document planning, applying, destroying and cost in the README, and update `CLAUDE.md`.
 
-Not included: publishing images, deploying the charts to Azure, workflows, HTTPS certificates. Those belong to the CI/CD change, except HTTPS, which is not planned.
+The first version of this plan used k3s on one VM. It was applied, verified and destroyed; its code is replaced. The bootstrap stays and changes only its provider list.
 
-Planning creates nothing in Azure. Applying each Terraform configuration needs separate, explicit approval.
+Not included: publishing images, installing the ingress controller and the charts on Azure, workflows, HTTPS certificates. Those belong to the CI/CD change, except HTTPS, which is not planned.
+
+Planning creates nothing in Azure. Applying needs separate, explicit approval.
 
 ## Capabilities
 
 ### New Capabilities
-- `azure-infrastructure`: the single-node cluster on Azure, its exposure, cost controls and lifecycle.
+- `azure-infrastructure`: the AKS cluster, its exposure, cost controls and lifecycle.
 - `infrastructure-delivery-access`: protected Terraform state and passwordless, restricted access for the delivery pipeline.
 
 ### Modified Capabilities
 
-None.
+None. `kubernetes-deployment` says the application runs on a single-node cluster; its purpose text is corrected in the CI/CD change, when the charts are tested on AKS.
 
 ## Impact
 
-- New directory `infra/`; README and `CLAUDE.md` change. Application code and charts do not change.
-- New dependencies: Terraform and the azurerm provider.
-- Costs money once applied, paid from the student credit (see `design.md`).
-- The resource group moves from `infra/main` to `infra/bootstrap` compared with the planned layout, so that the pipeline identity needs no subscription-wide role.
+- `infra/` is rewritten; README and `CLAUDE.md` change. Application code and charts do not change here.
+- Volumes become Azure disks instead of local storage.
+- Costs money while it exists, paid from the student credit (see `design.md`).

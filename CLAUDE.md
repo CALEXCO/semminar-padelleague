@@ -1,13 +1,13 @@
 # Padel League
 
 Seminar deliverable: a **super simple** CRUD app in Java/Quarkus, deployed to Kubernetes on Azure.
-The application, its Helm charts and observability are implemented and run on kind; Terraform and CI/CD are not yet. When in doubt, choose the simplest option that meets the requirements.
+The application, its Helm charts and observability are implemented and run on kind. Terraform creates AKS (verified, then destroyed); the app is not deployed there and CI/CD is not implemented yet. When in doubt, choose the simplest option that meets the requirements.
 
 ## Requirements (from the assignment; do not drop or reinterpret)
 
 1. CI/CD to a public cloud: **Azure**, as free as possible. Infrastructure **must use Terraform**.
 2. Deployed on **Kubernetes** using **Helm**.
-3. **Single-node** cluster, free if possible, otherwise as cheap as possible.
+3. Cluster on **AKS** (mandatory), **at most 3 nodes**, free if possible, otherwise as cheap as possible.
 4. Published as a **public GitHub repo**: no sensitive information, ever.
 5. **Frontend, backend and database**, each running in a container.
 6. **OpenTelemetry**, with **Loki** (logs) and **Prometheus** (metrics).
@@ -16,7 +16,7 @@ The application, its Helm charts and observability are implemented and run on ki
 
 - **Domain:** padel league with two resources, **users** and **matches**. Both need create, read (list and by ID),
   update and delete, in the API and the frontend. Nothing else is in scope.
-- **Cluster:** any Kubernetes running on Azure is acceptable; pick the **cheapest** option. Hence k3s on one VM, not AKS.
+- **Cluster:** **AKS is mandatory** (changed from k3s on one VM), one to three nodes, as cheap as possible. Destroy after each use.
 - **Account:** **Azure for Students** (see Cost rules).
 
 Assumptions: "users" are league members, not login accounts (no authentication, so no passwords are stored).
@@ -33,8 +33,7 @@ Treat these as defaults. Ask before replacing one; update this file when one is 
 | Migrations | Flyway; no Hibernate schema generation outside dev/test | Reproducible schema |
 | Frontend | Static HTML/JS in an unprivileged nginx container, proxying `/api` to the backend | No build step; same origin, so no CORS |
 | Database | PostgreSQL container, one replica, PVC | No managed database cost |
-| k3s setup | Installed by cloud-init, pinned version | Bundled Traefik and local storage; no managed load balancer |
-| VM | 2 vCPU / 4 GiB burstable, e.g. `Standard_B2als_v2` (check region availability, quota and price) | Free-allowance B1s/B2ats v2/B2pts v2 have ~1 GiB, too small for the full stack |
+| AKS | 2 x `Standard_D2s_v4`, free tier, private API, `az aks command invoke` | Fits the student quota; see the OpenSpec design |
 | Images and chart | GHCR (public; chart as OCI artifact) | Avoids paying for ACR |
 | Dashboards | Grafana | Views Loki and Prometheus |
 
@@ -46,8 +45,8 @@ frontend/           static site + nginx config + Dockerfile
 helm/padel-league/  app chart (frontend, backend, postgres)
 helm/observability/ own chart: OTel Collector, Loki, Prometheus, Grafana
 scripts/            checks for the local kind cluster
-infra/bootstrap/    one-time: Terraform state storage, GitHub OIDC identity
-infra/main/         resource group, network, NSG, VM, budget alert
+infra/bootstrap/    one-time: provider registration, resource groups, state storage, GitHub OIDC identity, budget alert
+infra/main/         AKS cluster
 .github/workflows/  ci.yml, infra.yml, deploy.yml
 openspec/           OpenSpec change proposals and specs (spec-driven)
 ```
@@ -93,7 +92,7 @@ level, not in this repo, so contributors must install their own. Load the matchi
 - Kubernetes Secrets are created out of band and referenced by name (`existingSecret`); never in values files.
 - Pull requests from forks never get cloud credentials. Do not use `pull_request_target` to run PR code.
 - Set minimal workflow `permissions`; pin third-party actions to a commit SHA.
-- Expose only 80/443. Do not expose 6443, PostgreSQL, Prometheus, Loki or Grafana publicly; use port-forward
+- Expose only 80/443. Do not expose the Kubernetes API, PostgreSQL, Prometheus, Loki or Grafana publicly; use port-forward
   or a tunnel. SSH is closed by default.
 - If a secret is committed, stop and tell the user: it must be rotated; deleting it is not enough.
 
@@ -106,8 +105,8 @@ level, not in this repo, so contributors must install their own. Load the matchi
   and smoke test.
 - **Infrastructure:** Terraform plan/apply in the protected `production` environment, with approval.
   Destroy is manual only.
-- **Reaching k3s:** hosted runners have changing IPs, so prefer `az vm run-command` through OIDC to run Helm on
-  the VM. This keeps 6443 closed and needs no kubeconfig in GitHub. Never pass secrets as command arguments.
+- **Reaching AKS:** the API is private and hosted runners have changing IPs, so run kubectl and Helm with
+  `az aks command invoke` through OIDC. No kubeconfig in GitHub. Never pass secrets as command arguments.
 - `infra/bootstrap` is run once by a human, because the pipeline cannot create its own identity and backend.
 
 ## Observability
@@ -133,22 +132,23 @@ level, not in this repo, so contributors must install their own. Load the matchi
   for GitHub OIDC, which needs no app registration (it still needs permission to assign roles).
 - The target spend is as close to zero as possible. Check current prices and the account's free offers before adding a
   resource, and tell the user about any that costs money.
-- A VM is not the only cost: disk, public IP and egress may also be billed.
-- Do not add ACR, Azure Database, Log Analytics, Application Gateway, NAT Gateway, Bastion or Standard Load Balancer
-  without approval.
-- Add a budget alert (it notifies; it does not cap spending). Deallocate the VM when idle: stopping only the
-  guest OS still bills compute, and disk/IP charges can continue. Destroy everything after the seminar.
+- Nodes are not the only cost: load balancer, public IP, private endpoint, disks and egress are also billed.
+- The vCPU quota in Spain Central is 6 (4 for `DSv4`) and cannot be raised; B-series is not supported for system nodes.
+- Do not add ACR, Azure Database, Log Analytics, Application Gateway, NAT Gateway, or Bastion without approval. The
+  Standard Load Balancer that AKS creates is approved.
+- Add a budget alert (it notifies; it does not cap spending). Destroy
+  `infra/main` after each use: a stopped cluster can keep charging. Destroy everything after the seminar.
 - Never run `terraform apply` or `destroy`, or otherwise create cloud resources, without explicit user approval.
 
 ## Engineering conventions
 
 - All containers run as non-root with pinned image tags, resource requests/limits and probes. Total requests must
-  leave headroom on a 4 GiB node.
+  leave headroom on an 8 GiB node.
 - Backend health at `/q/health/live` and `/q/health/ready`.
 - CRUD returns proper status codes (200, 201, 204, 400, 404, 409), validates input, and uses DTOs rather than exposing entities.
 - Test every CRUD operation, including validation and not-found cases, with `@QuarkusTest` against PostgreSQL.
-- Match image architecture to the VM: amd64 by default, arm64 only if an Arm VM is chosen.
-- Single-node local storage has no high availability: losing the VM loses the data. Document this trade-off.
+- Images are amd64, like the nodes.
+- The database has one replica and destroying the cluster loses the data. Document this trade-off.
 - Keep the README in step: architecture diagram, local run, deploy, teardown, and cost.
 
 ## Commands
@@ -168,12 +168,21 @@ podman-compose up -d --build                              # full stack on :8000;
 podman-compose down                                       # stop (-v also deletes the data)
 ```
 
-Add deploy and teardown commands here once they exist and are verified.
+Azure (creates or deletes paid resources: only with explicit user approval; see README):
+
+```sh
+terraform -chdir=infra/main plan                          # needs ARM_SUBSCRIPTION_ID and backend.hcl
+terraform -chdir=infra/main apply
+az aks command invoke -g padel-league -n padel-league --command "kubectl get nodes"
+terraform -chdir=infra/main destroy
+```
+
+Add deploy commands here once they exist and are verified.
 
 ## Definition of done
 
 - [ ] Users and matches CRUD works through the frontend, and data survives a pod restart
-- [ ] A merge to main deploys automatically to the single-node cluster through Helm
+- [ ] A merge to main deploys automatically to AKS through Helm
 - [ ] All Azure resources come from Terraform and can be destroyed cleanly
 - [ ] Backend logs are visible in Loki and metrics in Prometheus, sent via OpenTelemetry
 - [ ] Secret scan is clean over the full git history

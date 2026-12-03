@@ -1,16 +1,16 @@
 # Spec Delta
 
 ## Purpose
-Provides a low-cost, single-node Kubernetes cluster on Azure that can be created, stopped and destroyed with Terraform.
+Provides a low-cost AKS cluster that can be created before use and destroyed afterwards with Terraform.
 
 ## ADDED Requirements
 
 ### Requirement: Create the cluster with Terraform
-The system SHALL create a ready single-node Kubernetes cluster from Terraform, with an ingress controller and persistent storage, without manual steps on the VM.
+The system SHALL create a ready AKS cluster of one to three nodes from Terraform, with persistent storage and without manual steps.
 
 #### Scenario: First creation
 - **WHEN** an operator applies the infrastructure
-- **THEN** within ten minutes the cluster has exactly one Ready node, the pinned k3s version, a default storage class and a running ingress controller
+- **THEN** within twenty minutes the configured number of nodes is Ready, at the pinned Kubernetes minor version, and a default storage class exists
 
 #### Scenario: Repeated plan
 - **WHEN** an operator plans again without changing the configuration
@@ -20,49 +20,46 @@ The system SHALL create a ready single-node Kubernetes cluster from Terraform, w
 - **WHEN** a NetworkPolicy denies traffic to a pod
 - **THEN** the cluster enforces it
 
-### Requirement: Expose only web ports
-The system MUST accept inbound internet connections only on ports 80 and 443.
+#### Scenario: Persistent storage
+- **WHEN** a pod with a volume is deleted and recreated
+- **THEN** the volume keeps its data
 
-#### Scenario: Web port
-- **WHEN** a client on the internet requests port 80
-- **THEN** the ingress controller responds
+### Requirement: Keep the cluster closed
+The Kubernetes API SHALL have no public address, the nodes MUST NOT have public addresses, and SSH MUST NOT be reachable from the internet or accept a key held by the project.
 
-#### Scenario: Other ports
-- **WHEN** a client on the internet connects to port 22, 6443, 10250 or 5432
-- **THEN** the connection is refused or times out
+#### Scenario: API from the internet
+- **WHEN** a client on the internet resolves or connects to the API server
+- **THEN** it cannot reach it
 
 ### Requirement: Administer without open ports
-An operator SHALL be able to run commands on the VM through Azure with their Azure account. Password login MUST be disabled.
+An authorized operator SHALL be able to run `kubectl` and `helm` commands through Azure with their Azure account.
 
 #### Scenario: Remote command
 - **WHEN** an authorized operator runs `kubectl get nodes` through Azure
-- **THEN** the node list is returned while SSH stays closed
+- **THEN** the node list is returned
 
 ### Requirement: Limit cost
-The system SHALL use the cheapest available size that meets the requirements, deallocate the VM automatically every day and alert the subscription owner before the budget is used up. It MUST NOT create a load balancer, NAT gateway, container registry, managed database or log workspace.
-
-#### Scenario: Daily deallocation
-- **WHEN** the configured time arrives and the VM is running
-- **THEN** the VM is deallocated and no compute is billed
+The system SHALL use the free control plane tier and at most three nodes, and alert the subscription owner before the budget is used up. It MUST NOT create a NAT gateway, container registry, managed database or log workspace.
 
 #### Scenario: Budget
 - **WHEN** actual spend reaches 50% or 80% of the monthly budget, or forecast spend reaches 100%
 - **THEN** the subscription owner is notified
 
-#### Scenario: Region and size
-- **WHEN** an operator sets another region or VM size
+#### Scenario: Region, size and nodes
+- **WHEN** an operator sets another region, node size or number of nodes up to three
 - **THEN** no code change is needed
 
-### Requirement: Survive a stop
-The cluster SHALL become ready again, at the same address and with its stored data, after the VM is deallocated and started.
-
-#### Scenario: Start after deallocation
-- **WHEN** the VM is deallocated and started
-- **THEN** within ten minutes the node is Ready, the public address is unchanged and existing volumes keep their data
+#### Scenario: Too many nodes
+- **WHEN** an operator sets more than three nodes
+- **THEN** planning fails with a clear message
 
 ### Requirement: Destroy cleanly
-The system SHALL be fully removable with Terraform.
+The system SHALL be fully removable with Terraform, including what AKS creates by itself.
 
-#### Scenario: Destroy
+#### Scenario: Destroy between uses
+- **WHEN** an operator destroys the main configuration
+- **THEN** no cluster, node, disk, load balancer or address remains, and applying again creates a working cluster
+
+#### Scenario: Destroy everything
 - **WHEN** an operator destroys the main and then the bootstrap configuration
 - **THEN** no resource created by them remains in the subscription

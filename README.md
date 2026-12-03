@@ -130,6 +130,72 @@ kind delete cluster --name padel-league                 # deletes everything
 
 Database files live on the node's disk: losing the node loses the data.
 
+## Create the cluster on Azure
+
+Needs an Azure subscription, Terraform and the Azure CLI. The cluster is AKS (free tier) with two small nodes and a
+**private API**: kubectl and helm run inside Azure with `az aks command invoke`. Nothing is exposed to the internet yet.
+
+> **It costs about 0.27 USD per hour** (estimate, before tax; about 6.50 a day) while it exists. Destroy it after each use.
+> Destroying deletes all the data. The budget alert warns, but does not stop spending.
+
+Run everything from the repository root. First sign in and choose the subscription:
+
+```sh
+az login
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+```
+
+**Once:** create the state storage, the pipeline identity and the budget alert. Fill in `infra/bootstrap/terraform.tfvars`
+(a storage name, and the subject that `gh api repos/OWNER/REPO/actions/oidc/customization/sub` reports, followed by
+`:environment:production`). Its state file stays on your machine: keep it.
+
+```sh
+cp infra/bootstrap/terraform.tfvars.example infra/bootstrap/terraform.tfvars
+terraform -chdir=infra/bootstrap init
+terraform -chdir=infra/bootstrap plan
+terraform -chdir=infra/bootstrap apply
+
+cp infra/main/backend.hcl.example infra/main/backend.hcl      # fill in the storage name
+terraform -chdir=infra/main init -backend-config=backend.hcl
+```
+
+**Each time:** create, use and destroy (about 8 minutes to create).
+
+```sh
+terraform -chdir=infra/main apply
+az aks command invoke -g padel-league -n padel-league --command "kubectl get nodes"
+terraform -chdir=infra/main destroy
+```
+
+### Deploy the application
+
+Images are in GHCR as private packages, so AKS needs a token with only `read:packages`, stored in a file outside the
+repository (`umask 077; cat > ~/.ghcr-read-token`). Use the owner in lowercase.
+
+```sh
+OWNER=your-github-owner; TAG=$(git rev-parse HEAD)
+gh auth token | podman login ghcr.io -u $OWNER --password-stdin           # needs write:packages
+for part in backend frontend; do
+  podman build --platform linux/amd64 -t ghcr.io/$OWNER/padel-league-$part:$TAG $part
+  podman push ghcr.io/$OWNER/padel-league-$part:$TAG
+done
+
+D=$(mktemp -d)/ctx && mkdir $D && cp -r helm scripts/aks_*.sh $D && cd $D
+az aks command invoke -g padel-league -n padel-league --command "bash aks_base.sh" --file .
+podman login ghcr.io -u $OWNER --password-stdin --authfile ../ghcr-auth.json < ~/.ghcr-read-token
+kubectl create secret generic ghcr --type=kubernetes.io/dockerconfigjson \
+  --from-file=.dockerconfigjson=../ghcr-auth.json --dry-run=client -o yaml > ghcr.yaml
+az aks command invoke -g padel-league -n padel-league --command "bash aks_app.sh $OWNER $TAG" --file .
+rm ghcr.yaml ../ghcr-auth.json && cd -
+```
+
+Open `http://` and the external address that the last command prints. Traefik opens ports 80 and 443; there is no HTTPS.
+
+At the end, destroy the bootstrap too, after main: `terraform -chdir=infra/bootstrap destroy`.
+
+Student subscriptions allow few regions and a small vCPU quota. Two `Standard_D2s_v4` nodes use the whole quota of that
+family, so change size, region or number of nodes (at most three) with the variables in `infra/main/variables.tf`.
+
 ## API
 
 Errors are JSON: `{"message": "...", "details": ["..."]}` (`details` is optional). The examples run in order in one shell.
