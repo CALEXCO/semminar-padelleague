@@ -1,0 +1,36 @@
+# Rendered to /tmp/site.conf at startup.
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+
+    # Declared only here: a location with its own add_header would drop these.
+    add_header Content-Security-Policy "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Cache-Control no-cache always;
+
+    location / {
+        try_files $uri $uri/index.html =404;
+    }
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Otherwise nginx redirects it to /api/.
+    location = /api {
+        return 404;
+    }
+
+    location /api/ {
+        # A variable makes nginx look the name up again when the address changes.
+        resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
+        set $backend ${BACKEND_ADDRESS};
+        proxy_pass http://$backend;
+        proxy_set_header Host $http_host;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 30s;
+    }
+}

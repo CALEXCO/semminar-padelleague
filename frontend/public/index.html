@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Padel League</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Padel League</h1>
+    <p class="notice">Fake data only: this application has no login, so anyone can see and change everything.</p>
+  </header>
+
+  <main>
+    <div id="error" class="error" role="alert"></div>
+    <div id="status" class="status" role="status"></div>
+
+    <section aria-labelledby="users-title">
+      <div class="heading">
+        <h2 id="users-title">Users</h2>
+        <button type="button" id="add-user">Add user</button>
+      </div>
+      <p id="users-empty" hidden>There are no users yet.</p>
+      <ul id="users" class="list"></ul>
+    </section>
+
+    <section aria-labelledby="matches-title">
+      <div class="heading">
+        <h2 id="matches-title">Matches</h2>
+        <button type="button" id="add-match" disabled>Add match</button>
+      </div>
+      <p id="matches-need-users" hidden>A match needs four users. Add more users first.</p>
+      <p id="matches-empty" hidden>There are no matches yet.</p>
+      <ul id="matches" class="list"></ul>
+    </section>
+  </main>
+
+  <dialog id="user-dialog" aria-labelledby="user-dialog-title">
+    <form>
+      <h2 id="user-dialog-title"></h2>
+      <div class="error" role="alert"></div>
+      <label>Name <input name="name" required maxlength="100" autocomplete="off"></label>
+      <label>Level
+        <select name="level" required>
+          <option value="BEGINNER">Beginner</option>
+          <option value="INTERMEDIATE">Intermediate</option>
+          <option value="ADVANCED">Advanced</option>
+        </select>
+      </label>
+      <div class="actions">
+        <button type="button" class="cancel secondary">Cancel</button>
+        <button type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="match-dialog" aria-labelledby="match-dialog-title">
+    <form>
+      <h2 id="match-dialog-title"></h2>
+      <div class="error" role="alert"></div>
+      <label>Date and time <input type="datetime-local" name="scheduledAt" required min="0001-01-02T00:00" max="9999-12-30T23:59"></label>
+      <label>Location <input name="location" required maxlength="100" autocomplete="off"></label>
+      <fieldset>
+        <legend>Team 1</legend>
+        <label>Player 1 <select name="team1Player1" class="player" required></select></label>
+        <label>Player 2 <select name="team1Player2" class="player" required></select></label>
+      </fieldset>
+      <fieldset>
+        <legend>Team 2</legend>
+        <label>Player 1 <select name="team2Player1" class="player" required></select></label>
+        <label>Player 2 <select name="team2Player2" class="player" required></select></label>
+      </fieldset>
+      <label>Status
+        <select name="status" required>
+          <option value="SCHEDULED">Scheduled</option>
+          <option value="COMPLETED">Completed</option>
+          <option value="CANCELLED">Cancelled</option>
+        </select>
+      </label>
+      <label>Score (completed matches only) <input name="score" maxlength="50" autocomplete="off" placeholder="6-4 6-3"></label>
+      <div class="actions">
+        <button type="button" class="cancel secondary">Cancel</button>
+        <button type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-dialog-title">
+    <form>
+      <h2 id="delete-dialog-title">Delete</h2>
+      <p id="delete-question"></p>
+      <div class="error" role="alert"></div>
+      <div class="actions">
+        <button type="button" class="cancel secondary">Cancel</button>
+        <button type="submit" class="danger">Delete</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
