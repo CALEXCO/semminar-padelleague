@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call: # used by deploy.yml on main
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: ./mvnw -B verify
+        working-directory: backend
+      - run: docker build -t padel-league-backend:ci backend
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: npm test
+        working-directory: frontend
+      - run: docker build -t padel-league-frontend:ci frontend
+
+  charts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.19.0
+      - run: |
+          helm lint helm/padel-league --set database.existingSecret=x
+          helm lint helm/observability --set grafana.existingSecret=x
+          helm template padel helm/padel-league --set database.existingSecret=x > /dev/null
+          helm template observability helm/observability --set grafana.existingSecret=x > /dev/null
+          bash -n scripts/aks_base.sh
+          bash -n scripts/aks_app.sh
+
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.15.4
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive infra
+      - run: |
+          for dir in infra/bootstrap infra/main; do
+            terraform -chdir=$dir init -backend=false -input=false -lockfile=readonly
+            terraform -chdir=$dir validate
+          done
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: docker run --rm -v "$PWD:/src:ro" docker.io/zricethezav/gitleaks:v8.28.0 git /src --log-opts=HEAD --redact --no-banner

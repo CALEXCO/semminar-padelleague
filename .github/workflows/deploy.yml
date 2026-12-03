@@ -1,0 +1,50 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.19.0
+      - name: Images, tagged with the commit
+        run: |
+          for part in backend frontend; do
+            image=ghcr.io/${GITHUB_REPOSITORY,,}/$part:$GITHUB_SHA
+            docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$image" "$part"
+            docker push "$image"
+          done
+      - name: Charts
+        run: |
+          version=0.1.0-g${GITHUB_SHA::7}
+          for chart in padel-league observability; do
+            helm package "helm/$chart" --version "$version" --app-version "$GITHUB_SHA" -d dist
+            helm push "dist/$chart-$version.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY,,}/charts"
+          done
