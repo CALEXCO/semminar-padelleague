@@ -1,0 +1,39 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+id_rsa*
+id_ed25519*
+kubeconfig*
+*.kubeconfig
+credentials*.json
+.claude/settings.local.json
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+*.tfplan
+tfplan*
+*.tfbackend
+crash.log
+crash.*.log
+
+# Build output
+target/
+node_modules/
+.quarkus/
+
+# Editors and OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log
