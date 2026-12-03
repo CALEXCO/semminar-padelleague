@@ -8,9 +8,9 @@
 
 ## 2. Continuous integration
 
-- [ ] 2.1 Write `ci.yml` with every check; pin actions to SHA; run it on a pull request and verify it passes
-- [ ] 2.2 Verify on temporary pull requests that a failing test and a fake secret make the checks fail, that the secret is not printed, and close them
-- [ ] 2.3 Verify that checks have a read-only token and no secrets
+- [x] 2.1 Write `ci.yml` with every check; pin actions to SHA; run it on a pull request and verify it passes
+- [x] 2.2 Verify on temporary pull requests that a failing test and a fake secret make the checks fail, that the secret is not printed, and close them
+- [x] 2.3 Verify that checks have a read-only token and no secrets
 
 ## 3. Publishing
 

@@ -81,4 +81,4 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: docker run --rm -v "$PWD:/src:ro" docker.io/zricethezav/gitleaks:v8.28.0 git /src --redact --no-banner
+      - run: docker run --rm -v "$PWD:/src:ro" docker.io/zricethezav/gitleaks:v8.28.0 git /src --log-opts=HEAD --redact --no-banner
