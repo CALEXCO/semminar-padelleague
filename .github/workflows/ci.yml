@@ -2,9 +2,7 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches-ignore: [main] # main is checked by deploy.yml
-  workflow_call:
+  workflow_call: # used by deploy.yml on main
 
 permissions:
   contents: read
